@@ -8,6 +8,7 @@ import logging
 from statistics import mean
 
 import question_gen
+import question_banks
 
 logger = logging.getLogger("versus.engine")
 
@@ -326,6 +327,8 @@ class Room:
                 if show_q:
                     qobj["question"] = q["question"]
                     qobj["options"] = q["options"]
+                    if "image" in q:
+                        qobj["image"] = q["image"]
                 if qi == len(self.questions) - 1:
                     qobj["double_points"] = True
                 if reveal_phase:
@@ -443,17 +446,56 @@ class Engine:
                 room.questions = self._build_tap(room)
                 room.questions_ready = True
             else:
-                qs = await question_gen.generate_questions(
-                    room.topic, room.difficulty, room.num_questions,
-                    room.language, exclude_hashes=exclude or room.served_hashes)
-                room.questions = qs
-                room.questions_ready = len(qs) >= 1
+                topic = room.topic
+                exclude_hashes = exclude or room.served_hashes
+                if topic.startswith("bank:"):
+                    # Geography bank: flags, shapes, capitals
+                    bank_name = topic.split(":", 1)[1]
+                    builders = {
+                        "flags": question_banks.build_flag_questions,
+                        "shapes": question_banks.build_shape_questions,
+                        "capitals": question_banks.build_capital_questions,
+                    }
+                    builder = builders.get(bank_name)
+                    qs = (builder(room.num_questions, room.difficulty, exclude_hashes)
+                          if builder else [])
+                    room.questions = qs
+                    room.questions_ready = len(qs) >= 1
+                elif topic.startswith("otdb:"):
+                    # Open Trivia DB: fetch async, fall back on failure
+                    qs = await self._fetch_otdb(room, exclude_hashes)
+                    room.questions = qs
+                    room.questions_ready = len(qs) >= 1
+                else:
+                    qs = await question_gen.generate_questions(
+                        topic, room.difficulty, room.num_questions,
+                        room.language, exclude_hashes=exclude_hashes)
+                    room.questions = qs
+                    room.questions_ready = len(qs) >= 1
         except Exception as e:
             logger.error(f"generation error: {e}")
             room.questions_ready = False
         finally:
             room.generating = False
         await self.broadcast(room)
+
+    async def _fetch_otdb(self, room, exclude_hashes):
+        """Fetch quiz questions from Open Trivia DB for an 'otdb:<id>' topic.
+        On any failure (bad category id, network error, empty result), falls
+        back to the same offline bank used when OpenAI generation fails."""
+        try:
+            category_id = int(room.topic.split(":", 1)[1])
+            qs = await question_banks.fetch_otdb_questions(
+                category_id, room.num_questions, room.difficulty)
+            qs = [q for q in qs if q["hash"] not in exclude_hashes]
+            if not qs:
+                raise ValueError("OTDB returned no usable questions")
+            return qs
+        except Exception as e:
+            logger.warning(f"OTDB fetch failed, falling back: {e}")
+            return await question_gen.generate_questions(
+                "General knowledge", room.difficulty, room.num_questions,
+                room.language, exclude_hashes=exclude_hashes)
 
     def _build_reaction(self, room):
         rounds = []
