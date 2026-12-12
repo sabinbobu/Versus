@@ -172,7 +172,126 @@ def test_dial_rejects_junk(junk):
     assert not r.move("B", junk)
 
 
+# ---- Minefield ----
+
+def minefield(index=0, a=(0, 1, 2), b=(0, 1, 2)):
+    """A round past the hide step. `a` are the mines A laid for B to cross."""
+    r = new_round("mines", index)
+    assert r.move("A", {"mines": list(a), "done": True})
+    assert r.move("B", {"mines": list(b), "done": True})
+    assert not r.waiting and r.advance()
+    return r
+
+
+def test_mines_left_out_are_placed_at_random():
+    r = new_round("mines")
+    assert r.move("A", {"mines": [7]}) and r.waiting == {"A", "B"}
+    r.advance()
+    for side in "AB":
+        mines = r.private(side)["mines"]
+        assert len(set(mines)) == 3 and all(0 <= m <= 15 for m in mines)
+    assert 7 in r.private("A")["mines"]
+
+
+@pytest.mark.parametrize("junk", (
+    {"mines": [1, 1]}, {"mines": [0, 1, 2, 3]}, {"mines": [16]}, {"mines": [-1]}, {"mines": [True]},
+    {"mines": "012"}, {"mines": [[1]]}, {"mines": None}, {"cell": 3}, {"bank": True}, {}, None, [1, 2, 3]))
+def test_mines_rejects_junk_while_hiding(junk):
+    r = new_round("mines")
+    assert not r.move("A", junk)
+    assert r.private("A")["mines"] == []
+
+
+def test_mines_cannot_move_after_locking():
+    r = new_round("mines")
+    r.move("A", {"mines": [1, 2, 3], "done": True})
+    assert not r.move("A", {"mines": [4, 5, 6]})
+    assert r.private("A")["mines"] == [1, 2, 3]
+
+
+def test_mines_first_turn_alternates_by_round():
+    assert [minefield(i).public()["turn"] for i in range(3)] == ["A", "B", "A"]
+
+
+def test_mines_safe_steps_add_up_and_turns_alternate():
+    r = minefield()
+    assert r.waiting == {"A"}
+    assert not r.move("B", {"cell": 5})
+    assert r.move("A", {"cell": 5}) and not r.waiting
+    assert r.advance() and r.waiting == {"B"}
+    assert r.move("B", {"cell": 6}) and r.advance()
+    assert not r.move("A", {"cell": 5})  # already stepped on
+    assert r.move("A", {"cell": 6}) and r.advance()
+    assert r.scores() == {"A": 200, "B": 100}
+
+
+def test_mines_hit_empties_the_pot_and_the_other_continues_alone():
+    r = minefield()
+    for cell in (5, 5, 0):
+        assert r.move(r.public()["turn"], {"cell": cell}) and r.advance()
+    assert r.public()["boom"] == {"A": 0, "B": None}
+    assert r.scores() == {"A": 0, "B": 100}
+    for cell in (6, 7):
+        assert r.waiting == {"B"}
+        assert r.move("B", {"cell": cell}) and r.advance()
+    assert r.move("B", {"bank": True}) and not r.advance()
+    assert r.scores() == {"A": 0, "B": 300}
+
+
+def test_mines_each_player_crosses_the_board_the_other_laid():
+    r = minefield(a=(0, 1, 2), b=(13, 14, 15))
+    assert r.move("A", {"cell": 0}) and r.advance()  # A's own mine, harmless to A
+    assert r.move("B", {"cell": 0}) and r.advance()
+    assert r.public()["boom"] == {"A": None, "B": 0}
+
+
+def test_mines_timeout_keeps_the_pot():
+    r = minefield()
+    r.move("A", {"cell": 5})
+    r.advance()
+    r.advance()  # B never moves
+    assert r.waiting == {"A"}
+    assert not r.advance()  # neither does A
+    assert r.scores() == {"A": 100, "B": 0}
+    assert r.public()["done"] == ["A", "B"]
+
+
+def test_mines_clearing_the_board_banks_by_itself():
+    r = minefield()
+    r.move("A", {"cell": 3})
+    r.advance()
+    r.move("B", {"bank": True})
+    for cell in range(4, 16):
+        assert r.advance() and r.waiting == {"A"}
+        assert r.move("A", {"cell": cell})
+    assert not r.advance()
+    assert r.scores()["A"] == 1300
+
+
+@pytest.mark.parametrize("junk", ({"cell": 16}, {"cell": -1}, {"cell": "5"}, {"cell": True}, {"bank": False},
+                                  {"bank": 1}, {"mines": [1]}, {}, 5, None))
+def test_mines_rejects_junk_while_crossing(junk):
+    r = minefield()
+    assert not r.move("A", junk)
+    assert r.waiting == {"A"}
+
+
+def test_mines_stay_with_the_player_who_laid_them_until_the_reveal():
+    r = new_round("mines")
+    r.move("A", {"mines": [3, 4, 5], "done": True})
+    assert "mines" not in r.public()
+    assert r.private("B") == {"mines": []}
+    r.move("B", {"mines": [6, 7, 8], "done": True})
+    r.advance()
+    assert "mines" not in r.public()
+    assert r.private("A") == {"mines": [3, 4, 5]} and r.private("B") == {"mines": [6, 7, 8]}
+    assert r.reveal() == {"mines": {"A": [3, 4, 5], "B": [6, 7, 8]}}
+
+
 def test_round_count():
+    assert duel_games.round_count("mines", 3) == 3
+    assert duel_games.round_count("mines", 5) == 5
+    assert duel_games.round_count("mines", 15) == 3
     assert duel_games.round_count("dial", 5) == 5
     assert duel_games.round_count("dial", 15) == 10
     assert duel_games.round_count("quiz", 15) == 15
@@ -333,4 +452,34 @@ def test_live_positions_are_broadcast_at_most_five_times_a_second(fast):
         assert len(screen.seen) - before <= 1
         assert await engine.submit_move(room, tokens["B"], {"lock": 77})
         assert screen.seen[-1]["duel"]["pos"] == 77
+    asyncio.run(go())
+
+
+def test_minefield_full_game_never_shows_a_mine_early(fast):
+    async def go():
+        engine, room, tokens, _, screen, phones = await make_room("mines", rounds=3)
+        await engine.start(room)
+
+        async def play(side, mines, cells):
+            while room.phase != "podium":
+                if room.duel and room.phase == "active":
+                    if room.duel.step == "hide":
+                        move = {"mines": mines, "done": True}
+                    else:
+                        left = [c for c in cells if c not in room.duel.steps[side]]
+                        move = {"cell": left[0]} if left else {"bank": True}
+                    await engine.submit_move(room, tokens[side], move)
+                await asyncio.sleep(0.02)
+
+        # A takes two safe steps and banks, B walks onto A's mine
+        await asyncio.wait_for(asyncio.gather(play("A", [0, 1, 2], [5, 6]), play("B", [13, 14, 15], [5, 0])), 60)
+        assert (room.side_total("A"), room.side_total("B"), room.winner) == (600, 0, "A")
+
+        active = [m for m in screen.seen if m["phase"] == "active"]
+        assert active and all('"mines":' not in json.dumps(m["duel"]) and "you" not in m for m in active)
+        for side, own in (("A", [0, 1, 2]), ("B", [13, 14, 15])):
+            for m in phones[tokens[side]].seen:
+                if m["phase"] == "active":
+                    assert m["you"]["mines"] in ([], own)
+                    assert '"mines":' not in json.dumps(m["duel"])
     asyncio.run(go())
