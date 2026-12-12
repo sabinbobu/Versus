@@ -2,28 +2,10 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { http } from "../lib/api";
 import { CATEGORIES } from "../lib/categories";
-import { Users, User, Sparkles, ArrowLeft, Loader2, BookOpen, Zap, Brain, Waypoints, Crosshair, Swords } from "lucide-react";
+import { GAME_GROUPS, gameType as findGame, roundsFor } from "../lib/gameTypes";
+import { Users, User, Sparkles, ArrowLeft, Loader2 } from "lucide-react";
 
 const TOPICS = ["90s pop music", "World geography", "Champions League history", "Space & astronomy", "Movie villains", "Food & cuisine"];
-
-const GAME_TYPES = [
-  { id: "quiz", label: "Quiz", Icon: BookOpen, desc: "AI trivia on any topic" },
-  { id: "reaction", label: "Reaction", Icon: Zap, desc: "Tap the shape that lights up" },
-  { id: "memory", label: "Memory", Icon: Brain, desc: "Flip & match the pairs" },
-  { id: "sequence", label: "Sequence", Icon: Waypoints, desc: "Repeat the growing pattern" },
-  { id: "grid", label: "Grid Hunt", Icon: Crosshair, desc: "Whack the moles, dodge bombs" },
-  { id: "tap", label: "Tap Battle", Icon: Swords, desc: "Tug of war — mash faster!" },
-];
-
-// Which settings each game type exposes.
-const CAPS = {
-  quiz: { topic: true, difficulty: true, tpq: true, language: true },
-  reaction: { topic: false, difficulty: false, tpq: true, language: false },
-  memory: { topic: false, difficulty: true, tpq: false, language: false },
-  sequence: { topic: false, difficulty: false, tpq: false, language: false },
-  grid: { topic: false, difficulty: false, tpq: false, language: false },
-  tap: { topic: false, difficulty: false, tpq: false, language: false },
-};
 
 function Pill({ active, onClick, children, testid }) {
   return (
@@ -43,7 +25,7 @@ function Pill({ active, onClick, children, testid }) {
 
 export default function Setup() {
   const nav = useNavigate();
-  const [gameType, setGameType] = useState("quiz");
+  const [gameType, setGameType] = useState("knowme");
   const [mode, setMode] = useState("1v1");
   const [topic, setTopic] = useState("ai");
   const [customTopic, setCustomTopic] = useState("");
@@ -68,7 +50,8 @@ export default function Setup() {
   };
 
   const isQuiz = gameType === "quiz";
-  const caps = CAPS[gameType] || CAPS.quiz;
+  const { caps, rounds } = findGame(gameType);
+  const pickGame = (id) => { setGameType(id); setNum(roundsFor(id, num)); };
 
   return (
     <div className="min-h-[100svh] grid-bg px-6 py-10 flex flex-col items-center">
@@ -83,35 +66,42 @@ export default function Setup() {
         <div className="space-y-8">
           <div>
             <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Game Type</label>
-            <div className="grid grid-cols-3 gap-3">
-              {GAME_TYPES.map((g) => {
-                const Icon = g.Icon;
-                const active = gameType === g.id;
-                return (
-                  <button key={g.id} data-testid={`gametype-${g.id}-btn`} onClick={() => setGameType(g.id)}
-                    className={`flex flex-col items-center gap-2 py-5 px-2 rounded-2xl border transition-all ${active ? "border-cyan-400 bg-cyan-400/10 scale-[1.02]" : "border-white/10 bg-white/5"}`}>
-                    <Icon size={26} className={active ? "text-cyan-400" : "text-white/60"} />
-                    <span className="font-bold text-sm">{g.label}</span>
-                    <span className="text-[10px] text-white/40 text-center leading-tight">{g.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {GAME_GROUPS.map((group) => (
+              <div key={group.name} className="mb-5">
+                <p className="font-bold text-white/80 mb-2">{group.name}</p>
+                <div className="grid grid-cols-3 gap-3">
+                  {group.games.map((g) => {
+                    const Icon = g.Icon;
+                    const active = gameType === g.id;
+                    return (
+                      <button key={g.id} data-testid={`gametype-${g.id}-btn`} onClick={() => pickGame(g.id)}
+                        className={`flex flex-col items-center gap-2 py-5 px-2 rounded-2xl border transition-all ${active ? "border-cyan-400 bg-cyan-400/10 scale-[1.02]" : "border-white/10 bg-white/5"}`}>
+                        <Icon size={26} className={active ? "text-cyan-400" : "text-white/60"} />
+                        <span className="font-bold text-sm">{g.label}</span>
+                        <span className="text-[10px] text-white/40 text-center leading-tight">{g.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
 
-          <div>
-            <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Mode</label>
-            <div className="grid grid-cols-2 gap-4">
-              <button data-testid="mode-1v1-btn" onClick={() => setMode("1v1")}
-                className={`flex items-center gap-3 justify-center py-5 rounded-2xl border font-bold transition-all ${mode === "1v1" ? "border-cyan-400 bg-cyan-400/10 scale-[1.02]" : "border-white/10 bg-white/5"}`}>
-                <User /> 1 vs 1
-              </button>
-              <button data-testid="mode-team-btn" onClick={() => setMode("team")}
-                className={`flex items-center gap-3 justify-center py-5 rounded-2xl border font-bold transition-all ${mode === "team" ? "border-sideb bg-pink-500/10 scale-[1.02]" : "border-white/10 bg-white/5"}`}>
-                <Users /> Team vs Team
-              </button>
+          {caps.mode && (
+            <div>
+              <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Mode</label>
+              <div className="grid grid-cols-2 gap-4">
+                <button data-testid="mode-1v1-btn" onClick={() => setMode("1v1")}
+                  className={`flex items-center gap-3 justify-center py-5 rounded-2xl border font-bold transition-all ${mode === "1v1" ? "border-cyan-400 bg-cyan-400/10 scale-[1.02]" : "border-white/10 bg-white/5"}`}>
+                  <User /> 1 vs 1
+                </button>
+                <button data-testid="mode-team-btn" onClick={() => setMode("team")}
+                  className={`flex items-center gap-3 justify-center py-5 rounded-2xl border font-bold transition-all ${mode === "team" ? "border-sideb bg-pink-500/10 scale-[1.02]" : "border-white/10 bg-white/5"}`}>
+                  <Users /> Team vs Team
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {caps.topic && (
             <div>
@@ -162,7 +152,7 @@ export default function Setup() {
           <div>
             <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">{isQuiz ? "Questions" : "Rounds"}</label>
             <div className="flex gap-3">
-              {[5, 10, 15].map((n) => (
+              {rounds.map((n) => (
                 <Pill key={n} testid={`num-${n}`} active={num === n} onClick={() => setNum(n)}>{n}</Pill>
               ))}
             </div>
@@ -181,7 +171,7 @@ export default function Setup() {
             </div>
           )}
 
-          {caps.language && topic === "ai" && (
+          {caps.language && (!isQuiz || topic === "ai") && (
             <div>
               <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Language</label>
               <div className="flex gap-3">

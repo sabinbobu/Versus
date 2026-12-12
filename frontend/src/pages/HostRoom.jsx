@@ -9,6 +9,8 @@ import { ShapeIcon, ANSWERS } from "../components/Shapes";
 import { playSound, unlockAudio } from "../lib/sounds";
 import GameSettingsForm from "../components/GameSettingsForm";
 import { getCategoryLabel } from "../lib/categories";
+import { gameType } from "../lib/gameTypes";
+import { DUEL_VIEWS } from "../components/duel";
 import { Play, Pause, SkipForward, Loader2, Trophy, Zap, Crown, Users, Brain, Star, X, Sparkles, Flame, Swords, Waypoints, Crosshair } from "lucide-react";
 
 const SIDE_COLOR = { A: "#06B6D4", B: "#EC4899" };
@@ -68,6 +70,7 @@ function RevealDispatch({ state, cmd }) {
   if (qtype === "reaction") return <ReactionReveal state={state} cmd={cmd} />;
   if (qtype === "tap") return <TapReveal state={state} cmd={cmd} />;
   if (qtype === "sequence" || qtype === "grid") return <RoundReveal state={state} cmd={cmd} />;
+  if (DUEL_VIEWS[qtype]) return <DuelReveal state={state} cmd={cmd} />;
   return <Reveal state={state} cmd={cmd} />;
 }
 
@@ -135,7 +138,7 @@ function Lobby({ state, code, cmd }) {
     <div className="min-h-screen flex flex-col">
       <div className="text-center pt-8">
         <h1 className="text-2xl font-black font-heading gradient-text uppercase tracking-widest">Versus Lobby</h1>
-        <p className="text-white/40 text-sm mt-1">{state.mode === "team" ? "Team vs Team" : "1 vs 1"} · {(state.game_type || "quiz")[0].toUpperCase() + (state.game_type || "quiz").slice(1)}{state.game_type === "quiz" ? ` · ${getCategoryLabel(state.topic)}` : ""} · {state.num_questions} {state.game_type === "quiz" ? "questions" : "rounds"}</p>
+        <p className="text-white/40 text-sm mt-1">{state.mode === "team" ? "Team vs Team" : "1 vs 1"} · {gameType(state.game_type).label}{state.game_type === "quiz" ? ` · ${getCategoryLabel(state.topic)}` : ""} · {state.num_questions} {state.game_type === "quiz" ? "questions" : "rounds"}</p>
       </div>
       <div className="flex-1 flex">
         <SideCol s="A" />
@@ -172,7 +175,7 @@ function Preview({ state }) {
           <Sparkles size={18} /> Double Points!
         </div>
       )}
-      <p className="text-2xl uppercase tracking-[0.4em] text-white/40 mb-4">Question {state.question?.number} / {state.total_questions}</p>
+      <p className="text-2xl uppercase tracking-[0.4em] text-white/40 mb-4">{DUEL_VIEWS[state.question?.type] ? "Round" : "Question"} {state.question?.number} / {state.total_questions}</p>
       <p className="text-xl font-bold text-cyan-400 mb-10">{state.question?.category}</p>
       <div className="text-[16vw] font-black font-heading gradient-text animate-pop-in" key={sec} data-testid="preview-countdown">{sec}</div>
       <p className="text-white/40 uppercase tracking-widest mt-6">Get ready</p>
@@ -246,7 +249,42 @@ function Active({ state, cmd }) {
   if (qtype === "sequence") return <SequenceActive state={state} cmd={cmd} />;
   if (qtype === "grid") return <GridActive state={state} cmd={cmd} />;
   if (qtype === "tap") return <TapActive state={state} cmd={cmd} />;
+  if (DUEL_VIEWS[qtype]) return <DuelActive state={state} cmd={cmd} />;
   return <QuizActive state={state} cmd={cmd} />;
+}
+
+function DuelActive({ state, cmd }) {
+  const { Host } = DUEL_VIEWS[state.question.type];
+  const waiting = state.duel?.waiting.length ?? 0;
+  const prevWaiting = useRef(0);
+
+  useEffect(() => {
+    if (waiting < prevWaiting.current) playSound(waiting === 0 ? "answer2" : "answer1");
+    prevWaiting.current = waiting;
+  }, [waiting]);
+
+  if (!state.duel) return null;
+  return (
+    <div className="min-h-screen flex flex-col p-10">
+      <HostControls state={state} cmd={cmd} />
+      <p className="text-white/40 uppercase tracking-widest font-bold mb-6">
+        {state.question.category} · {state.question.number}/{state.total_questions}
+      </p>
+      <Host state={state} />
+      <TimerFooter state={state} />
+    </div>
+  );
+}
+
+function DuelReveal({ state, cmd }) {
+  const { Reveal: View } = DUEL_VIEWS[state.question.type];
+  if (!state.duel?.reveal) return null;
+  return (
+    <div className="min-h-screen flex flex-col p-10">
+      <HostControls state={state} cmd={cmd} />
+      <View state={state} />
+    </div>
+  );
 }
 
 function StreakStrip({ state }) {
@@ -803,7 +841,7 @@ function Podium({ state, code, cmd, nav }) {
             <span className="text-xl font-black w-6 text-white/40">{i + 1}</span>
             <div className="flex-1">
               <p className="font-bold">{p.name}</p>
-              <p className="text-xs text-white/40">Acc {p.accuracy}% · Avg {(p.avg_time_ms / 1000).toFixed(1)}s · Best streak {p.best_streak}</p>
+              <p className="text-xs text-white/40">Acc {p.accuracy}%{p.avg_time_ms > 0 && ` · Avg ${(p.avg_time_ms / 1000).toFixed(1)}s`} · Best streak {p.best_streak}</p>
             </div>
             <span className="text-2xl font-black font-heading">{p.total}</span>
           </div>

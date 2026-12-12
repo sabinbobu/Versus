@@ -7,6 +7,7 @@ import MemoryBoard from "../components/MemoryBoard";
 import SequenceBoard from "../components/SequenceBoard";
 import GridBoard from "../components/GridBoard";
 import GameSettingsForm from "../components/GameSettingsForm";
+import { DUEL_VIEWS } from "../components/duel";
 import { Check, Loader2, Trophy, Wifi, WifiOff, Brain, Waypoints, Crosshair, Swords } from "lucide-react";
 
 const SIDE_COLOR = { A: "#06B6D4", B: "#EC4899" };
@@ -22,7 +23,7 @@ export default function PlayerRoom() {
   const { code } = useParams();
   const nav = useNavigate();
   const me = loadPlayer(code);
-  const { state, connected, sendAnswer, sendProgress, sendTaps, sendSequence, sendGrid, redirectTo, newTokenForMe } = useRoomState(code, "player", me?.token);
+  const { state, connected, sendAnswer, sendProgress, sendTaps, sendSequence, sendGrid, sendMove, redirectTo, newTokenForMe } = useRoomState(code, "player", me?.token);
   const [myChoice, setMyChoice] = useState(null);
 
   useEffect(() => {
@@ -95,6 +96,7 @@ export default function PlayerRoom() {
   const qtype = state.question?.type || state.game_type || "quiz";
   const reactionLive = state.question?.reaction_live;
   const target = state.question?.target;
+  const Duel = DUEL_VIEWS[qtype];
 
   return (
     <div className="min-h-[100svh] flex flex-col" style={{ background: `radial-gradient(circle at 50% 0%, ${accent}22, #05050A 55%)` }}>
@@ -131,7 +133,7 @@ export default function PlayerRoom() {
 
         {phase === "preview" && (
           <Center>
-            <p className="text-xs uppercase tracking-[0.3em] text-white/40 mb-3">Question {state.question?.number}</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-white/40 mb-3">{Duel ? "Round" : "Question"} {state.question?.number}</p>
             <h2 className="text-4xl font-black font-heading animate-pulse">Get ready…</h2>
           </Center>
         )}
@@ -266,6 +268,12 @@ export default function PlayerRoom() {
           </div>
         )}
 
+        {phase === "active" && Duel && state.duel && (
+          state.you
+            ? <Duel.Player state={state} sendMove={sendMove} />
+            : <Center><h2 className="text-2xl font-black font-heading">You're watching this one</h2></Center>
+        )}
+
         {(phase === "reveal") && (
           <Center>
             {myResult ? (() => {
@@ -286,6 +294,8 @@ export default function PlayerRoom() {
               } else if (qtype === "tap") {
                 title = good ? "Side wins! 💪" : "Out-mashed";
                 sub = `${myResult.taps ?? 0} taps`;
+              } else if (Duel) {
+                ({ title, sub = null } = Duel.result(state, myResult));
               } else {
                 title = good ? "Correct!" : "Wrong";
               }
