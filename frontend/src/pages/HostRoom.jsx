@@ -796,6 +796,32 @@ function Leaderboard({ state, cmd }) {
   );
 }
 
+function togetherVerdict({ score, max }) {
+  const share = score / max;
+  if (share >= 0.8) return "One brain, two people";
+  if (share >= 0.55) return "On the same page";
+  if (share >= 0.3) return "Getting there";
+  return "Different planets";
+}
+
+function TogetherScore({ score, max, rounds }) {
+  const key = `versus_dial_best_${rounds}`;
+  const [best] = useState(() => Number(localStorage.getItem(key)) || 0);
+  useEffect(() => {
+    if (score > best) localStorage.setItem(key, String(score));
+  }, [key, score, best]);
+
+  let line = `Your best over ${rounds} rounds: ${Math.max(score, best)}`;
+  if (best && score > best) line = `New best! The old one was ${best}`;
+  return (
+    <div className="text-center my-10" data-testid="together-score">
+      <p className="text-8xl font-black font-heading">{score}</p>
+      <p className="text-white/50 text-xl mt-2">out of {max}</p>
+      <p className="text-xl font-bold mt-6" data-testid="together-best">{line}</p>
+    </div>
+  );
+}
+
 function Podium({ state, code, cmd, nav }) {
   const fired = useRef(false);
   const podium = state.podium || {};
@@ -813,7 +839,8 @@ function Podium({ state, code, cmd, nav }) {
     frame();
   }, []);
 
-  const winnerLabel = winner === "tie" ? "It's a tie!" : `${SideName(state, winner)} wins!`;
+  const together = podium.together;
+  const winnerLabel = together ? togetherVerdict(together) : winner === "tie" ? "It's a tie!" : `${SideName(state, winner)} wins!`;
   const players = podium.players || [];
   const [showNew, setShowNew] = useState(false);
   const [showNewRoom, setShowNewRoom] = useState(false);
@@ -826,16 +853,18 @@ function Podium({ state, code, cmd, nav }) {
         <p className="text-white/40 uppercase tracking-widest text-sm mb-6">Won on {podium.tiebreaker.replace("_", " ")}</p>
       )}
 
-      <div className="flex gap-10 my-8">
+      {together && <TogetherScore {...together} />}
+
+      {!together && <div className="flex gap-10 my-8">
         {["A", "B"].map((s) => (
           <div key={s} className="text-center">
             <p className="font-black text-xl" style={{ color: SIDE_COLOR[s] }}>{SideName(state, s)}</p>
             <p className="text-5xl font-black font-heading">{podium.sides?.[s]?.total ?? 0}</p>
           </div>
         ))}
-      </div>
+      </div>}
 
-      <div className="max-w-2xl w-full space-y-3 mb-10">
+      {!together && <div className="max-w-2xl w-full space-y-3 mb-10">
         {players.map((p, i) => (
           <div key={p.id} className="flex items-center gap-4 px-5 py-3 rounded-2xl bg-white/5 border-l-4" style={{ borderColor: SIDE_COLOR[p.side] }}>
             <span className="text-xl font-black w-6 text-white/40">{i + 1}</span>
@@ -846,7 +875,7 @@ function Podium({ state, code, cmd, nav }) {
             <span className="text-2xl font-black font-heading">{p.total}</span>
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="flex flex-wrap gap-4 justify-center">
         <button data-testid="rematch-btn" onClick={() => cmd("rematch")}

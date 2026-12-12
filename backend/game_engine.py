@@ -17,6 +17,7 @@ PREVIEW_S = 3
 REVEAL_S = 5
 LEADERBOARD_S = 4
 SUDDEN_DEATH_S = 15
+LIVE_MOVE_MS = 200
 REACT_WINDOW_MS = 2000  # scoring window for reaction taps (from light-on)
 
 SIDE_COLORS = {"A": "#06B6D4", "B": "#EC4899"}
@@ -59,6 +60,7 @@ class Room:
         self.tap_counts = {}    # qi -> {token: int}
         self.progress = {}      # qi -> {token: int}
 
+        self.live_sent_at = 0   # last broadcast of a move that didn't end a step
         self.duel = None        # current round of a two-player game (duel_games)
 
         # sides -> {name, players: {token: player}}
@@ -442,7 +444,13 @@ class Room:
                 "best_streak": self.best_streak.get(token, 0),
             })
         players.sort(key=lambda x: -x["total"])
+        together = {"together": {
+            "score": self.side_total("A"),
+            "max": 1000 * len(self.questions),
+            "rounds": self.num_questions,
+        }} if self.winner == "together" else {}
         return {
+            **together,
             "winner": self.winner,
             "tiebreaker": self.tiebreaker,
             "sides": {s: self._side_payload(s) for s in ("A", "B")},
@@ -936,6 +944,10 @@ class Engine:
         side = room.actor_side(token)
         if not side or not room.duel.move(side, value):
             return False
+        if side in room.duel.waiting:  # still adjusting, e.g. dragging the dial
+            if now_ms() - room.live_sent_at < LIVE_MOVE_MS:
+                return True
+            room.live_sent_at = now_ms()
         await self.broadcast(room)
         return True
 
@@ -1172,6 +1184,9 @@ class Engine:
                 room.phase = "reveal"
                 await self._wait(room, duel_games.REVEAL_S if room.duel else REVEAL_S)
 
+                if room.game_type in duel_games.TOGETHER_TYPES:
+                    continue  # nobody to rank
+
                 room.phase = "leaderboard"
                 await self._wait(room, LEADERBOARD_S)
 
@@ -1187,6 +1202,9 @@ class Engine:
 
     async def _resolve_winner(self, room):
         room.duel = None
+        if room.game_type in duel_games.TOGETHER_TYPES:
+            room.winner = "together"
+            return
         ta = room.side_total("A")
         tb = room.side_total("B")
         if ta != tb:

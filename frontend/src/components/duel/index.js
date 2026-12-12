@@ -1,5 +1,6 @@
+import * as Dial from "./Dial";
 import * as KnowMe from "./KnowMe";
 
 // Each game: Host and Reveal fill the shared screen, Player fills the phone,
 // and result() words the phone's end-of-round screen.
-export const DUEL_VIEWS = { knowme: KnowMe };
+export const DUEL_VIEWS = { knowme: KnowMe, dial: Dial };

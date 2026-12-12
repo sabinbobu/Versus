@@ -100,6 +100,85 @@ def test_knowme_keeps_choices_private():
     assert 3 not in r.private("B").values()
 
 
+# ---- Dial ----
+
+def dial_guess(distance):
+    r = new_round("dial")
+    target = r.private("A")["target"]
+    assert r.move("A", {"said": True}) and r.advance()
+    pos = target + distance if target + distance <= 100 else target - distance
+    assert r.move("B", {"lock": pos})
+    assert not r.advance()
+    return r.scores()
+
+
+@pytest.mark.parametrize("distance,points", ((0, 1000), (4, 1000), (5, 600), (10, 600), (11, 300), (18, 300), (19, 0)))
+def test_dial_points_by_distance_are_shared(distance, points):
+    assert dial_guess(distance) == {"A": points, "B": points}
+
+
+def test_dial_clue_giver_alternates():
+    assert [new_round("dial", i).public()["giver"] for i in range(4)] == ["A", "B", "A", "B"]
+
+
+def test_dial_target_only_reaches_the_clue_giver():
+    r = new_round("dial")
+    assert 5 <= r.private("A")["target"] <= 95
+    for _ in range(2):
+        assert "target" not in r.public()
+        assert r.private("B") == {"target": None}
+        r.advance()
+
+
+def test_dial_steps_wait_for_one_player():
+    r = new_round("dial")
+    assert r.waiting == {"A"}
+    assert not r.move("B", {"said": True})
+    assert not r.move("A", {"lock": 50})
+    r.move("A", {"said": True})
+    r.advance()
+    assert r.waiting == {"B"}
+    assert not r.move("A", {"pos": 50})
+
+
+def test_dial_live_position_then_lock():
+    r = new_round("dial")
+    r.advance()
+    assert r.move("B", {"pos": 30}) and r.waiting == {"B"}
+    assert r.public()["pos"] == 30
+    assert r.move("B", {"lock": 40})
+    assert not r.move("B", {"pos": 90})
+    assert r.reveal()["pos"] == 40
+
+
+def test_dial_timeout_uses_the_last_position_but_untouched_scores_nothing():
+    moved = new_round("dial")
+    moved.advance()
+    moved.move("B", {"pos": moved.private("A")["target"]})
+    moved.advance()
+    assert moved.scores() == {"A": 1000, "B": 1000}
+    for _ in range(50):
+        idle = new_round("dial")
+        idle.advance()
+        idle.advance()
+        assert idle.scores() == {"A": 0, "B": 0}
+        assert idle.reveal()["pos"] is None
+
+
+@pytest.mark.parametrize("junk", ({"pos": -1}, {"pos": 101}, {"lock": "5"}, {"lock": True}, {}, 50, None, [50]))
+def test_dial_rejects_junk(junk):
+    r = new_round("dial")
+    r.advance()
+    assert not r.move("B", junk)
+
+
+def test_round_count():
+    assert duel_games.round_count("dial", 5) == 5
+    assert duel_games.round_count("dial", 15) == 10
+    assert duel_games.round_count("quiz", 15) == 15
+    assert duel_games.round_count("quiz", 3) == 10
+
+
 # ---- engine ----
 
 class Phone:
@@ -226,4 +305,32 @@ def test_rematch_and_new_game_clear_the_round(fast):
                                  num_questions=5, time_per_question=10, language="en")
         assert room.duel is None
         await room.gen_task
+    asyncio.run(go())
+
+
+def test_dial_ends_together_without_sudden_death_or_leaderboards(fast):
+    async def go():
+        engine, room, tokens, _, screen, _ = await make_room("dial")
+        await engine.start(room)
+        await asyncio.wait_for(room.task, 30)
+        phases = {m["phase"] for m in screen.seen}
+        assert "podium" in phases and not phases & {"sudden_death", "leaderboard"}
+        assert room.winner == "together"
+        assert screen.seen[-1]["podium"]["together"] == {"score": 0, "max": 2000, "rounds": 2}
+        assert all("target" not in json.dumps(m) for m in screen.seen if m["phase"] == "active")
+    asyncio.run(go())
+
+
+def test_live_positions_are_broadcast_at_most_five_times_a_second(fast):
+    async def go():
+        engine, room, tokens, _, screen, _ = await make_room("dial")
+        room.duel = duel_games.start_round(room.questions[0], 0)
+        room.duel.advance()
+        room.status, room.phase, room.current_index, room.remaining_ms = "playing", "active", 0, 9000
+        before = len(screen.seen)
+        for pos in range(30):
+            assert await engine.submit_move(room, tokens["B"], {"pos": pos})
+        assert len(screen.seen) - before <= 1
+        assert await engine.submit_move(room, tokens["B"], {"lock": 77})
+        assert screen.seen[-1]["duel"]["pos"] == 77
     asyncio.run(go())
