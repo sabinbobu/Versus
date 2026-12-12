@@ -1,25 +1,7 @@
 import React, { useState } from "react";
-import { Loader2, Play, BookOpen, Zap, Brain, User, Users, Waypoints, Crosshair, Swords } from "lucide-react";
+import { Loader2, Play, User, Users } from "lucide-react";
 import { CATEGORIES, isBankCategory } from "../lib/categories";
-
-const TYPES = [
-  { id: "quiz", label: "Quiz", Icon: BookOpen },
-  { id: "reaction", label: "Reaction", Icon: Zap },
-  { id: "memory", label: "Memory", Icon: Brain },
-  { id: "sequence", label: "Sequence", Icon: Waypoints },
-  { id: "grid", label: "Grid Hunt", Icon: Crosshair },
-  { id: "tap", label: "Tap Battle", Icon: Swords },
-];
-
-// Which settings each game type exposes.
-const CAPS = {
-  quiz: { topic: true, difficulty: true, tpq: true, language: true },
-  reaction: { topic: false, difficulty: false, tpq: true, language: false },
-  memory: { topic: false, difficulty: true, tpq: false, language: false },
-  sequence: { topic: false, difficulty: false, tpq: false, language: false },
-  grid: { topic: false, difficulty: false, tpq: false, language: false },
-  tap: { topic: false, difficulty: false, tpq: false, language: false },
-};
+import { GAME_GROUPS, gameType as findGame, roundsFor } from "../lib/gameTypes";
 
 function Pill({ active, onClick, children, testid }) {
   return (
@@ -40,7 +22,8 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
   const [tpq, setTpq] = useState(initial.tpq || 15);
   const [language, setLanguage] = useState(initial.language || "en");
   const isQuiz = gameType === "quiz";
-  const caps = CAPS[gameType] || CAPS.quiz;
+  const { caps, rounds } = findGame(gameType);
+  const pickGame = (id) => { setGameType(id); setNum(roundsFor(id, num)); };
 
   const submit = () => {
     const actualTopic = topic === "ai" ? (customTopic || "General knowledge") : topic;
@@ -50,21 +33,26 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
   return (
     <div>
       <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Game Type</label>
-      <div className="grid grid-cols-3 gap-2 mb-5">
-        {TYPES.map((t) => {
-          const Icon = t.Icon;
-          const active = gameType === t.id;
-          return (
-            <button key={t.id} data-testid={`settingsform-type-${t.id}`} onClick={() => setGameType(t.id)}
-              className={`flex flex-col items-center gap-1 py-4 rounded-2xl border transition-all ${active ? "border-cyan-400 bg-cyan-400/10" : "border-white/10 bg-white/5"}`}>
-              <Icon size={22} className={active ? "text-cyan-400" : "text-white/60"} />
-              <span className="text-sm font-bold">{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {GAME_GROUPS.map((group) => (
+        <div key={group.name} className="mb-5">
+          <p className="font-bold text-white/80 text-left mb-2">{group.name}</p>
+          <div className="grid grid-cols-3 gap-2">
+            {group.games.map((g) => {
+              const Icon = g.Icon;
+              const active = gameType === g.id;
+              return (
+                <button key={g.id} data-testid={`settingsform-type-${g.id}`} onClick={() => pickGame(g.id)}
+                  className={`flex flex-col items-center gap-1 py-4 rounded-2xl border transition-all ${active ? "border-cyan-400 bg-cyan-400/10" : "border-white/10 bg-white/5"}`}>
+                  <Icon size={22} className={active ? "text-cyan-400" : "text-white/60"} />
+                  <span className="text-sm font-bold">{g.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
 
-      {showMode && (
+      {showMode && caps.mode && (
         <div className="mb-5">
           <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Mode</label>
           <div className="grid grid-cols-2 gap-3">
@@ -130,7 +118,7 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
       <div className="mb-5">
         <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">{isQuiz ? "Questions" : "Rounds"}</label>
         <div className="flex gap-2">
-          {[5, 10, 15].map((n) => <Pill key={n} testid={`settingsform-num-${n}`} active={num === n} onClick={() => setNum(n)}>{n}</Pill>)}
+          {rounds.map((n) => <Pill key={n} testid={`settingsform-num-${n}`} active={num === n} onClick={() => setNum(n)}>{n}</Pill>)}
         </div>
       </div>
 
@@ -143,7 +131,7 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
         </div>
       )}
 
-      {caps.language && topic === "ai" && (
+      {caps.language && (!isQuiz || topic === "ai") && (
         <div className="mb-6">
           <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Language</label>
           <div className="flex gap-2">

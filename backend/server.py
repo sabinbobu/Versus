@@ -1,6 +1,7 @@
 import os
 import logging
 from contextlib import asynccontextmanager
+from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, APIRouter, WebSocket, WebSocketDisconnect, HTTPException
@@ -10,6 +11,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 load_dotenv()
 
+from duel_games import DUEL_TYPES
 from game_engine import Engine
 
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +23,7 @@ db = client[os.environ["DB_NAME"]]
 
 engine = Engine(db=db)
 
-VALID_TYPES = ("quiz", "reaction", "memory", "tap", "sequence", "grid")
+VALID_TYPES = ("quiz", "reaction", "memory", "tap", "sequence", "grid", *DUEL_TYPES)
 
 
 @asynccontextmanager
@@ -89,6 +91,11 @@ class GridResult(BaseModel):
     bombs: int = 0
 
 
+class Move(BaseModel):
+    token: str
+    value: Any = None
+
+
 class ProgressUpdate(BaseModel):
     token: str
     value: int = 0
@@ -121,8 +128,8 @@ async def root():
 
 @api.post("/rooms")
 async def create_room(body: CreateRoom):
-    mode = body.mode if body.mode in ("1v1", "team") else "1v1"
     gtype = body.game_type if body.game_type in VALID_TYPES else "quiz"
+    mode = body.mode if body.mode in ("1v1", "team") and gtype not in DUEL_TYPES else "1v1"
     num = body.num_questions if body.num_questions in (5, 10, 15) else 10
     tpq = body.time_per_question if body.time_per_question in (10, 15, 20, 30) else 15
     lang = body.language if body.language in ("en", "ro") else "en"
@@ -140,7 +147,7 @@ async def get_state(code: str, token: str | None = None):
         raise HTTPException(404, "Room not found")
     if token:
         await engine.heartbeat(room, token)
-    return room.serialize()
+    return room.serialize(token)
 
 
 @api.get("/rooms/{code}")
@@ -255,6 +262,15 @@ async def grid_result(code: str, body: GridResult):
     return {"accepted": ok}
 
 
+@api.post("/rooms/{code}/move")
+async def move(code: str, body: Move):
+    room = engine.get(code)
+    if not room:
+        raise HTTPException(404, "Room not found")
+    ok = await engine.submit_move(room, body.token, body.value)
+    return {"accepted": ok}
+
+
 @api.post("/rooms/{code}/progress")
 async def progress_update(code: str, body: ProgressUpdate):
     room = engine.get(code)
@@ -293,8 +309,8 @@ async def new_room(code: str, body: NewRoom):
     old_room = engine.get(code)
     if not old_room:
         raise HTTPException(404, "Room not found")
-    mode = body.mode if body.mode in ("1v1", "team") else "1v1"
     gtype = body.game_type if body.game_type in VALID_TYPES else "quiz"
+    mode = body.mode if body.mode in ("1v1", "team") and gtype not in DUEL_TYPES else "1v1"
     num = body.num_questions if body.num_questions in (5, 10, 15) else 10
     tpq = body.time_per_question if body.time_per_question in (10, 15, 20, 30) else 15
     lang = body.language if body.language in ("en", "ro") else "en"
@@ -329,6 +345,8 @@ async def ws_endpoint(ws: WebSocket, code: str, role: str = "player", token: str
                 await engine.submit_sequence(room, token, msg.get("reached", 0))
             elif msg.get("type") == "grid" and token:
                 await engine.submit_grid(room, token, msg.get("hits", 0), msg.get("bombs", 0))
+            elif msg.get("type") == "move" and token:
+                await engine.submit_move(room, token, msg.get("value"))
             elif msg.get("type") == "progress" and token:
                 await engine.submit_progress(room, token, msg.get("value", 0))
     except WebSocketDisconnect:

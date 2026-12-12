@@ -112,10 +112,12 @@ export function useRoomState(code, role, token) {
   const sendSequence = useCallback((reached) => send("sequence", { reached }, "sequence"), [send]);
   const sendGrid = useCallback((hits, bombs) => send("grid", { hits, bombs }, "grid"), [send]);
 
+  const sendMove = useCallback((value) => send("move", { value }, "move"), [send]);
+
   const newTokenForMe = redirectTo && token ? state?.new_room?.tokens?.[token] : null;
 
   return {
-    state, connected, sendAnswer, sendMemory, sendTaps, sendProgress, sendSequence, sendGrid,
+    state, connected, sendAnswer, sendMemory, sendTaps, sendProgress, sendSequence, sendGrid, sendMove,
     redirectTo, newTokenForMe,
   };
 }
