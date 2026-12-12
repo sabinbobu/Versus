@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Loader2, Play, BookOpen, Zap, Brain, User, Users, Waypoints, Crosshair, Swords } from "lucide-react";
+import { CATEGORIES, isBankCategory } from "../lib/categories";
 
 const TYPES = [
   { id: "quiz", label: "Quiz", Icon: BookOpen },
@@ -32,7 +33,8 @@ function Pill({ active, onClick, children, testid }) {
 export default function GameSettingsForm({ initial = {}, showMode = false, busy = false, submitLabel, onSubmit }) {
   const [gameType, setGameType] = useState(initial.gameType || "quiz");
   const [mode, setMode] = useState(initial.mode || "1v1");
-  const [topic, setTopic] = useState(initial.gameType === "quiz" ? (initial.topic || "") : "");
+  const [topic, setTopic] = useState(initial.gameType === "quiz" ? (initial.topic && isBankCategory(initial.topic) ? initial.topic : "ai") : "ai");
+  const [customTopic, setCustomTopic] = useState(initial.gameType === "quiz" && initial.topic && !isBankCategory(initial.topic) ? initial.topic : "");
   const [difficulty, setDifficulty] = useState(initial.difficulty || "mixed");
   const [num, setNum] = useState(initial.num || 10);
   const [tpq, setTpq] = useState(initial.tpq || 15);
@@ -41,7 +43,8 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
   const caps = CAPS[gameType] || CAPS.quiz;
 
   const submit = () => {
-    onSubmit({ gameType, topic, difficulty, num, tpq, language, mode });
+    const actualTopic = topic === "ai" ? (customTopic || "General knowledge") : topic;
+    onSubmit({ gameType, topic: actualTopic, difficulty, num, tpq, language, mode });
   };
 
   return (
@@ -79,9 +82,37 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
 
       {caps.topic && (
         <div className="mb-5">
-          <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Topic</label>
-          <input data-testid="settingsform-topic" value={topic} onChange={(e) => setTopic(e.target.value)}
-            placeholder="e.g. movie soundtracks" className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 outline-none focus:border-cyan-400" />
+          <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Topic / Category</label>
+
+          <select
+            data-testid="settingsform-category"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 outline-none focus:border-cyan-400 text-white mb-3"
+          >
+            {["AI", "🌍 Geography", "📚 Question Bank"].map((group) => {
+              const items = CATEGORIES.filter((c) => c.group === group);
+              return (
+                <optgroup key={group} label={group}>
+                  {items.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+
+          {topic === "ai" && (
+            <input
+              data-testid="settingsform-custom-topic"
+              value={customTopic}
+              onChange={(e) => setCustomTopic(e.target.value)}
+              placeholder="e.g. movie soundtracks"
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 outline-none focus:border-cyan-400"
+            />
+          )}
         </div>
       )}
 
@@ -112,7 +143,7 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
         </div>
       )}
 
-      {caps.language && (
+      {caps.language && topic === "ai" && (
         <div className="mb-6">
           <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Language</label>
           <div className="flex gap-2">
