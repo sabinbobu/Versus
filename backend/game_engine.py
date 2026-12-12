@@ -9,6 +9,7 @@ from statistics import mean
 
 import question_gen
 import question_banks
+import duel_games
 
 logger = logging.getLogger("versus.engine")
 
@@ -34,7 +35,7 @@ class Room:
                  time_per_question, language, game_type="quiz"):
         self.code = code
         self.mode = mode  # "1v1" | "team"
-        self.game_type = game_type  # "quiz" | "reaction" | "memory" | "tap" | "sequence" | "grid"
+        self.game_type = game_type  # "quiz" | "reaction" | "memory" | "tap" | "sequence" | "grid" | duel_games.DUEL_TYPES
         self.topic = topic
         self.difficulty = difficulty
         self.num_questions = num_questions
@@ -57,6 +58,8 @@ class Room:
         # tap-mode transient state, and cross-type live progress (memory/sequence/grid)
         self.tap_counts = {}    # qi -> {token: int}
         self.progress = {}      # qi -> {token: int}
+
+        self.duel = None        # current round of a two-player game (duel_games)
 
         # sides -> {name, players: {token: player}}
         self.sides = {
@@ -105,6 +108,14 @@ class Room:
                 return s
         return None
 
+    def actor_side(self, token):
+        """Side this player acts for in a two-player game: the first to join
+        each side plays, anyone else watches."""
+        for s in ("A", "B"):
+            if next(iter(self.sides[s]["players"]), None) == token:
+                return s
+        return None
+
     def connected_players(self):
         return {t: p for t, p in self.all_players().items() if p["connected"]}
 
@@ -129,7 +140,8 @@ class Room:
         members = self.side_members(side)
         if not members:
             return 0
-        if self.mode == "team":
+        # Averaging would let watchers drag a two-player side's score down
+        if self.mode == "team" and self.game_type not in duel_games.DUEL_TYPES:
             total = 0
             for qi in self.scored_indices:
                 pts = [self.q_points.get(qi, {}).get(t, 0) for t in members]
@@ -147,8 +159,9 @@ class Room:
         q = self.questions[qi]
         gt = q.get("type", "quiz")
         T = self.time_per_question
-        ans = self.answers.get(qi, {})
+        ans = self.answers.setdefault(qi, {})
         self.q_points.setdefault(qi, {})
+        duel_scores = self.duel.scores() if gt in duel_games.DUEL_TYPES else {}
 
         tap_side_totals = None
         if gt == "tap":
@@ -207,6 +220,12 @@ class Room:
                 correct = won_side
                 a = {"choice": -1, "taps": my_taps, "time_ms": 0}
                 ans[token] = a
+            elif gt in duel_games.DUEL_TYPES:
+                side = self.actor_side(token)
+                if side:
+                    base = duel_scores[side]
+                    correct = base > 0
+                    a = ans[token] = {"choice": -1, "time_ms": 0}
             else:  # quiz
                 if a and a["choice"] == q["correct_index"]:
                     correct = True
@@ -217,7 +236,7 @@ class Room:
             if correct:
                 self.streaks[token] = self.streaks.get(token, 0) + 1
                 s = self.streaks[token]
-                bonus = min(300, (s - 2) * 100) if s >= 3 else 0
+                bonus = min(300, (s - 2) * 100) if s >= 3 and gt not in duel_games.DUEL_TYPES else 0
                 pts = base + bonus
             else:
                 self.streaks[token] = 0
@@ -253,7 +272,21 @@ class Room:
             "total": self.side_total(s),
         }
 
-    def serialize(self):
+    def _duel_payload(self, revealed):
+        actors = {s: next(iter(self.sides[s]["players"].values())) for s in ("A", "B")}
+        data = {
+            "step": self.duel.step,
+            "waiting": sorted(self.duel.waiting),
+            "players": {s: {"id": p["id"], "name": p["name"]} for s, p in actors.items()},
+            **self.duel.public(),
+        }
+        if revealed:
+            data["reveal"] = self.duel.reveal()
+        return data
+
+    def serialize(self, token=None):
+        """Room state for the shared screen. With a player's token, adds the
+        `you` field holding what only that player may see."""
         reveal_phase = self.phase in ("reveal", "leaderboard", "podium")
         show_q = self.phase in ("active", "reveal", "leaderboard", "sudden_death")
         data = {
@@ -323,6 +356,14 @@ class Room:
                     s: sum(counts.get(t, 0) for t in self.side_members(s))
                     for s in ("A", "B")
                 }
+            elif qtype in duel_games.DUEL_TYPES:
+                if show_q and self.duel:
+                    qobj["question"] = q["question"]
+                    qobj["options"] = q["options"]
+                    data["duel"] = self._duel_payload(reveal_phase)
+                    side = self.actor_side(token)
+                    if side:
+                        data["you"] = {"side": side, **self.duel.private(side)}
             else:  # quiz
                 if show_q:
                     qobj["question"] = q["question"]
@@ -444,6 +485,11 @@ class Engine:
                 room.questions_ready = True
             elif room.game_type == "tap":
                 room.questions = self._build_tap(room)
+                room.questions_ready = True
+            elif room.game_type in duel_games.DUEL_TYPES:
+                room.questions = duel_games.build_rounds(
+                    room.game_type, room.num_questions, room.language,
+                    exclude or room.served_hashes)
                 room.questions_ready = True
             else:
                 room.questions = await self._quiz_questions(
@@ -656,16 +702,17 @@ class Engine:
 
     async def send_state(self, ws, room):
         try:
-            await ws.send_json(room.serialize())
+            await ws.send_json(room.serialize(room.connections.get(ws, {}).get("token")))
         except Exception:
             pass
 
     async def broadcast(self, room):
-        payload = room.serialize()
+        public = room.serialize()
         dead = []
-        for ws in list(room.connections.keys()):
+        for ws, info in list(room.connections.items()):
+            personal = room.duel and info["token"]
             try:
-                await ws.send_json(payload)
+                await ws.send_json(room.serialize(info["token"]) if personal else public)
             except Exception:
                 dead.append(ws)
         for ws in dead:
@@ -880,6 +927,18 @@ class Engine:
         await self.broadcast(room)
         return True
 
+    async def submit_move(self, room, token, value):
+        """A move in a two-player game; the round itself decides if it's legal."""
+        if room.phase != "active" or not room.duel:
+            return False
+        if room.paused or room.remaining_ms <= 0:
+            return False
+        side = room.actor_side(token)
+        if not side or not room.duel.move(side, value):
+            return False
+        await self.broadcast(room)
+        return True
+
     async def rematch(self, room):
         if room.task and not room.task.done():
             room.task.cancel()
@@ -905,6 +964,7 @@ class Engine:
         room.decoy_index = -1
         room.tap_counts = {}
         room.progress = {}
+        room.duel = None
         room.gen_task = asyncio.create_task(self._generate(room, exclude=room.served_hashes))
         await self.broadcast(room)
 
@@ -941,6 +1001,7 @@ class Engine:
         room.decoy_index = -1
         room.tap_counts = {}
         room.progress = {}
+        room.duel = None
         room.gen_task = asyncio.create_task(self._generate(room, exclude=room.served_hashes))
         await self.broadcast(room)
 
@@ -1047,7 +1108,16 @@ class Engine:
                 await self.broadcast(room)
         return "timeout"
 
+    async def _active_duel(self, room):
+        while True:
+            if await self._wait(room, room.duel.step_s, allow_early=True) == "skip":
+                return "skip"
+            if not room.duel.advance():
+                return "done"
+
     def _all_answered(self, room):
+        if room.duel:
+            return not room.duel.waiting
         conn = room.connected_players()
         if not conn:
             return False
@@ -1059,6 +1129,7 @@ class Engine:
             while room.current_index + 1 < len(room.questions):
                 room.current_index += 1
                 room.skip_flag = False
+                room.duel = None
 
                 room.phase = "preview"
                 await self._wait(room, PREVIEW_S)
@@ -1077,6 +1148,10 @@ class Engine:
                     res = await self._active_reaction(room)
                 elif gt == "tap":
                     res = await self._active_tap(room)
+                elif gt in duel_games.DUEL_TYPES:
+                    room.duel = duel_games.start_round(
+                        room.questions[room.current_index], room.current_index)
+                    res = await self._active_duel(room)
                 elif gt in ("memory", "sequence", "grid"):
                     dur = room.questions[room.current_index].get("duration_ms",
                                                                   room.time_per_question * 1000) / 1000.0
@@ -1095,7 +1170,7 @@ class Engine:
                 room.score_question(room.current_index)
 
                 room.phase = "reveal"
-                await self._wait(room, REVEAL_S)
+                await self._wait(room, duel_games.REVEAL_S if room.duel else REVEAL_S)
 
                 room.phase = "leaderboard"
                 await self._wait(room, LEADERBOARD_S)
@@ -1111,6 +1186,7 @@ class Engine:
             logger.error(f"game loop error: {e}")
 
     async def _resolve_winner(self, room):
+        room.duel = None
         ta = room.side_total("A")
         tb = room.side_total("B")
         if ta != tb:
