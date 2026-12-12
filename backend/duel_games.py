@@ -146,7 +146,97 @@ class Dial:
         return {"A": points, "B": points}
 
 
-ROUNDS = {"knowme": KnowMe, "dial": Dial}
+class Mines:
+    """Each lays mines on the board the other crosses, then they take turns:
+    step for points or bank. Hitting a mine loses the round's points."""
+    LABEL = "Minefield"
+    COUNTS = (3, 5)
+    SECONDS = {"hide": 30, "cross": 12}
+    CELLS = 16
+    MINES = 3
+    STEP_POINTS = 100
+
+    @staticmethod
+    def question(prompt, language):
+        return {"question": "", "options": []}
+
+    def __init__(self, question, index):
+        self.step = "hide"
+        self.waiting = {"A", "B"}
+        self.turn = "AB"[index % 2]
+        self.mines = {"A": [], "B": []}  # keyed by who laid them
+        self.steps = {"A": [], "B": []}  # safe cells, keyed by who crossed
+        self.boom = {"A": None, "B": None}
+        self.done = set()
+
+    @property
+    def step_s(self):
+        return self.SECONDS[self.step]
+
+    def move(self, side, value):
+        if side not in self.waiting or not isinstance(value, dict):
+            return False
+        return self._hide(side, value) if self.step == "hide" else self._cross(side, value)
+
+    def _hide(self, side, value):
+        mines = value.get("mines")
+        if (not isinstance(mines, list) or len(mines) > self.MINES
+                or not all(_is_int(m, 0, self.CELLS - 1) for m in mines)
+                or len(set(mines)) != len(mines)):
+            return False
+        self.mines[side] = mines
+        if value.get("done") is True:
+            self.waiting.discard(side)
+        return True
+
+    def _cross(self, side, value):
+        if value.get("bank") is True:
+            self.done.add(side)
+        else:
+            cell = value.get("cell")
+            if not _is_int(cell, 0, self.CELLS - 1) or cell in self.steps[side]:
+                return False
+            if cell in self.mines[_other(side)]:
+                self.boom[side] = cell
+                self.done.add(side)
+            else:
+                self.steps[side].append(cell)
+                if len(self.steps[side]) == self.CELLS - self.MINES:
+                    self.done.add(side)
+        self.waiting.discard(side)
+        return True
+
+    def advance(self):
+        if self.step == "hide":
+            for mines in self.mines.values():
+                free = [c for c in range(self.CELLS) if c not in mines]
+                mines += random.sample(free, self.MINES - len(mines))
+            self.step = "cross"
+        else:
+            self.done |= self.waiting  # out of time banks what they have
+            if len(self.done) == 2:
+                return False
+            if _other(self.turn) not in self.done:
+                self.turn = _other(self.turn)
+        self.waiting = {self.turn}
+        return True
+
+    def public(self):
+        return {"turn": self.turn, "steps": self.steps, "boom": self.boom,
+                "done": sorted(self.done), "pots": self.scores()}
+
+    def private(self, side):
+        return {"mines": self.mines[side]}
+
+    def reveal(self):
+        return {"mines": self.mines}
+
+    def scores(self):
+        return {s: 0 if self.boom[s] is not None else len(self.steps[s]) * self.STEP_POINTS
+                for s in "AB"}
+
+
+ROUNDS = {"knowme": KnowMe, "dial": Dial, "mines": Mines}
 DUEL_TYPES = tuple(ROUNDS)
 TOGETHER_TYPES = ("dial",)  # one shared score, no winner
 
@@ -158,7 +248,8 @@ def round_count(game_type, n):
 
 def build_rounds(game_type, n, language, exclude_hashes):
     """n rounds, unseen prompts first. Repeats beat an empty game."""
-    prompts = _PROMPTS[game_type]
+    # Minefield has no prompts: the players write each round themselves
+    prompts = _PROMPTS.get(game_type) or [{"en": [f"{game_type} {i}"]} for i in range(n)]
     hashes = {id(p): hashlib.sha256(p["en"][0].encode()).hexdigest()[:16] for p in prompts}
     pool = random.sample(prompts, len(prompts))
     pool.sort(key=lambda p: hashes[id(p)] in exclude_hashes)
