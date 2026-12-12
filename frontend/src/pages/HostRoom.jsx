@@ -8,6 +8,7 @@ import { useRoomState, useTick } from "../lib/useRoomState";
 import { ShapeIcon, ANSWERS } from "../components/Shapes";
 import { playSound, unlockAudio } from "../lib/sounds";
 import GameSettingsForm from "../components/GameSettingsForm";
+import { getCategoryLabel } from "../lib/categories";
 import { Play, Pause, SkipForward, Loader2, Trophy, Zap, Crown, Users, Brain, Star, X, Sparkles, Flame, Swords, Waypoints, Crosshair } from "lucide-react";
 
 const SIDE_COLOR = { A: "#06B6D4", B: "#EC4899" };
@@ -134,7 +135,7 @@ function Lobby({ state, code, cmd }) {
     <div className="min-h-screen flex flex-col">
       <div className="text-center pt-8">
         <h1 className="text-2xl font-black font-heading gradient-text uppercase tracking-widest">Versus Lobby</h1>
-        <p className="text-white/40 text-sm mt-1">{state.mode === "team" ? "Team vs Team" : "1 vs 1"} · {(state.game_type || "quiz")[0].toUpperCase() + (state.game_type || "quiz").slice(1)}{state.game_type === "quiz" ? ` · ${state.topic}` : ""} · {state.num_questions} {state.game_type === "quiz" ? "questions" : "rounds"}</p>
+        <p className="text-white/40 text-sm mt-1">{state.mode === "team" ? "Team vs Team" : "1 vs 1"} · {(state.game_type || "quiz")[0].toUpperCase() + (state.game_type || "quiz").slice(1)}{state.game_type === "quiz" ? ` · ${getCategoryLabel(state.topic)}` : ""} · {state.num_questions} {state.game_type === "quiz" ? "questions" : "rounds"}</p>
       </div>
       <div className="flex-1 flex">
         <SideCol s="A" />
@@ -267,6 +268,16 @@ function StreakStrip({ state }) {
   );
 }
 
+function QuestionImage({ src }) {
+  if (!src) return null;
+  // Country outlines are black SVGs, so they need a light backing on this dark screen.
+  return (
+    <img key={src} src={src} alt="" data-testid="question-image"
+      onError={(e) => { e.currentTarget.style.display = "none"; }}
+      className="h-[min(35vh,calc(100vh-640px))] min-h-[140px] max-w-full object-contain rounded-2xl bg-neutral-300 p-4 mb-8" />
+  );
+}
+
 function QuizActive({ state, cmd }) {
   const q = state.question || {};
   return (
@@ -281,7 +292,8 @@ function QuizActive({ state, cmd }) {
         </div>
       )}
       <StreakStrip state={state} />
-      <div className="flex-1 flex items-center justify-center">
+      <div className="flex-1 flex flex-col items-center justify-center">
+        <QuestionImage src={q.image} />
         <h2 className="text-[3.5vw] leading-tight text-center max-w-6xl font-black font-heading" data-testid="host-question">{q.question}</h2>
       </div>
       <div className="grid grid-cols-2 gap-6 mb-8">
@@ -643,6 +655,7 @@ function Reveal({ state, cmd }) {
     <div className="min-h-screen flex flex-col p-10">
       <HostControls state={state} cmd={cmd} />
       <div className="flex-1 flex flex-col items-center justify-center max-w-6xl mx-auto w-full">
+        <QuestionImage src={q.image} />
         <h2 className="text-[3vw] leading-tight text-center font-black font-heading mb-8">{q.question}</h2>
 
         <div className="grid grid-cols-2 gap-5 w-full mb-6">

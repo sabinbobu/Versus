@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { http } from "../lib/api";
+import { CATEGORIES } from "../lib/categories";
 import { Users, User, Sparkles, ArrowLeft, Loader2, BookOpen, Zap, Brain, Waypoints, Crosshair, Swords } from "lucide-react";
 
 const TOPICS = ["90s pop music", "World geography", "Champions League history", "Space & astronomy", "Movie villains", "Food & cuisine"];
@@ -44,7 +45,8 @@ export default function Setup() {
   const nav = useNavigate();
   const [gameType, setGameType] = useState("quiz");
   const [mode, setMode] = useState("1v1");
-  const [topic, setTopic] = useState("");
+  const [topic, setTopic] = useState("ai");
+  const [customTopic, setCustomTopic] = useState("");
   const [difficulty, setDifficulty] = useState("mixed");
   const [num, setNum] = useState(10);
   const [tpq, setTpq] = useState(15);
@@ -55,7 +57,7 @@ export default function Setup() {
     setLoading(true);
     try {
       const r = await http.post("/rooms", {
-        mode, game_type: gameType, topic: topic || "General knowledge", difficulty,
+        mode, game_type: gameType, topic: topic === "ai" ? (customTopic || "General knowledge") : topic, difficulty,
         num_questions: num, time_per_question: tpq, language,
       });
       nav(`/host/${r.data.code}`);
@@ -113,18 +115,32 @@ export default function Setup() {
 
           {caps.topic && (
             <div>
-              <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Topic</label>
-              <input data-testid="topic-input" value={topic} onChange={(e) => setTopic(e.target.value)}
-                placeholder="e.g. 90s pop music, world geography…"
-                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-lg outline-none focus:border-cyan-400 mb-3" />
-              <div className="flex flex-wrap gap-2">
-                {TOPICS.map((t) => (
-                  <button key={t} data-testid={`topic-chip-${t}`} onClick={() => setTopic(t)}
-                    className="text-sm px-3 py-2 rounded-full bg-white/5 border border-white/10 text-white/60 hover:bg-white/10 hover:text-white transition-colors">
-                    {t}
-                  </button>
+              <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Topic / Category</label>
+              <select data-testid="category-select" value={topic} onChange={(e) => setTopic(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-lg outline-none focus:border-cyan-400 text-white mb-3">
+                {["AI", "🌍 Geography", "📚 Question Bank"].map((group) => (
+                  <optgroup key={group} label={group}>
+                    {CATEGORIES.filter((c) => c.group === group).map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </optgroup>
                 ))}
-              </div>
+              </select>
+              {topic === "ai" && (
+                <>
+                  <input data-testid="topic-input" value={customTopic} onChange={(e) => setCustomTopic(e.target.value)}
+                    placeholder="e.g. 90s pop music, world geography…"
+                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-lg outline-none focus:border-cyan-400 mb-3" />
+                  <div className="flex flex-wrap gap-2">
+                    {TOPICS.map((t) => (
+                      <button key={t} data-testid={`topic-chip-${t}`} onClick={() => setCustomTopic(t)}
+                        className="text-sm px-3 py-2 rounded-full bg-white/5 border border-white/10 text-white/60 hover:bg-white/10 hover:text-white transition-colors">
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -165,7 +181,7 @@ export default function Setup() {
             </div>
           )}
 
-          {caps.language && (
+          {caps.language && topic === "ai" && (
             <div>
               <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-3">Language</label>
               <div className="flex gap-3">

@@ -33,7 +33,7 @@ function Pill({ active, onClick, children, testid }) {
 export default function GameSettingsForm({ initial = {}, showMode = false, busy = false, submitLabel, onSubmit }) {
   const [gameType, setGameType] = useState(initial.gameType || "quiz");
   const [mode, setMode] = useState(initial.mode || "1v1");
-  const [topic, setTopic] = useState(initial.gameType === "quiz" ? (initial.topic && isBankCategory(initial.topic) ? initial.topic : "ai") : "");
+  const [topic, setTopic] = useState(initial.gameType === "quiz" ? (initial.topic && isBankCategory(initial.topic) ? initial.topic : "ai") : "ai");
   const [customTopic, setCustomTopic] = useState(initial.gameType === "quiz" && initial.topic && !isBankCategory(initial.topic) ? initial.topic : "");
   const [difficulty, setDifficulty] = useState(initial.difficulty || "mixed");
   const [num, setNum] = useState(initial.num || 10);
@@ -143,7 +143,7 @@ export default function GameSettingsForm({ initial = {}, showMode = false, busy 
         </div>
       )}
 
-      {caps.language && (
+      {caps.language && topic === "ai" && (
         <div className="mb-6">
           <label className="text-xs uppercase tracking-[0.2em] font-bold text-white/50 block mb-2">Language</label>
           <div className="flex gap-2">
