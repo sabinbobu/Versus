@@ -307,7 +307,7 @@ export default function PlayerRoom() {
                   <h2 className={`text-4xl font-black font-heading mb-2 ${good ? "text-green-400" : "text-red-400"}`} data-testid="player-result">{title}</h2>
                   <p className="text-2xl font-bold mb-1">+{myResult.points} pts</p>
                   {sub && <p className="text-white/50">{sub}</p>}
-                  {rank && <p className="text-white/50">Rank #{rank} of {allPlayersSorted(state).length}</p>}
+                  {rank && qtype !== "dial" && <p className="text-white/50">Rank #{rank} of {allPlayersSorted(state).length}</p>}
                 </>
               );
             })() : (
@@ -333,9 +333,9 @@ export default function PlayerRoom() {
           <Center>
             <Trophy size={64} className={state.podium?.winner === mySide ? "text-yellow-400" : "text-white/40"} />
             <h2 className="text-4xl font-black font-heading my-3" data-testid="player-podium">
-              {state.podium?.winner === mySide ? "You won! 🎉" : state.podium?.winner === "tie" ? "It's a tie!" : "Good game!"}
+              {state.podium?.together ? `${state.podium.together.score} together` : state.podium?.winner === mySide ? "You won! 🎉" : state.podium?.winner === "tie" ? "It's a tie!" : "Good game!"}
             </h2>
-            {rank && <p className="text-white/60 text-xl">You finished #{rank}</p>}
+            {rank && !state.podium?.together && <p className="text-white/60 text-xl">You finished #{rank}</p>}
             {isMaster ? (
               <MasterPodiumActions code={code} state={state} nav={nav} me={me} />
             ) : (

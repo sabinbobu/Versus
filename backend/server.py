@@ -11,7 +11,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 load_dotenv()
 
-from duel_games import DUEL_TYPES
+from duel_games import DUEL_TYPES, round_count
 from game_engine import Engine
 
 logging.basicConfig(level=logging.INFO)
@@ -130,7 +130,7 @@ async def root():
 async def create_room(body: CreateRoom):
     gtype = body.game_type if body.game_type in VALID_TYPES else "quiz"
     mode = body.mode if body.mode in ("1v1", "team") and gtype not in DUEL_TYPES else "1v1"
-    num = body.num_questions if body.num_questions in (5, 10, 15) else 10
+    num = round_count(gtype, body.num_questions)
     tpq = body.time_per_question if body.time_per_question in (10, 15, 20, 30) else 15
     lang = body.language if body.language in ("en", "ro") else "en"
     diff = body.difficulty if body.difficulty in ("easy", "medium", "hard", "mixed") else "mixed"
@@ -295,7 +295,7 @@ async def reconfigure(code: str, body: Reconfigure):
     if not room:
         raise HTTPException(404, "Room not found")
     gtype = body.game_type if body.game_type in VALID_TYPES else "quiz"
-    num = body.num_questions if body.num_questions in (5, 10, 15) else 10
+    num = round_count(gtype, body.num_questions)
     tpq = body.time_per_question if body.time_per_question in (10, 15, 20, 30) else 15
     lang = body.language if body.language in ("en", "ro") else "en"
     diff = body.difficulty if body.difficulty in ("easy", "medium", "hard", "mixed") else "mixed"
@@ -311,7 +311,7 @@ async def new_room(code: str, body: NewRoom):
         raise HTTPException(404, "Room not found")
     gtype = body.game_type if body.game_type in VALID_TYPES else "quiz"
     mode = body.mode if body.mode in ("1v1", "team") and gtype not in DUEL_TYPES else "1v1"
-    num = body.num_questions if body.num_questions in (5, 10, 15) else 10
+    num = round_count(gtype, body.num_questions)
     tpq = body.time_per_question if body.time_per_question in (10, 15, 20, 30) else 15
     lang = body.language if body.language in ("en", "ro") else "en"
     diff = body.difficulty if body.difficulty in ("easy", "medium", "hard", "mixed") else "mixed"

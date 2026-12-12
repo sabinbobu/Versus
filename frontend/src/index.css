@@ -46,3 +46,29 @@ h1, h2, h3, .font-heading {
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Dial's slider: a tall track and a thumb big enough to drag without looking */
+.dial-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 80px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  touch-action: none;
+}
+.dial-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 44px;
+  height: 80px;
+  border-radius: 16px;
+  background: #fff;
+}
+.dial-range::-moz-range-thumb {
+  width: 44px;
+  height: 80px;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+}
+.dial-range:focus-visible { outline: 3px solid #06B6D4; outline-offset: 3px; }
