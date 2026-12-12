@@ -446,32 +446,9 @@ class Engine:
                 room.questions = self._build_tap(room)
                 room.questions_ready = True
             else:
-                topic = room.topic
-                exclude_hashes = exclude or room.served_hashes
-                if topic.startswith("bank:"):
-                    # Geography bank: flags, shapes, capitals
-                    bank_name = topic.split(":", 1)[1]
-                    builders = {
-                        "flags": question_banks.build_flag_questions,
-                        "shapes": question_banks.build_shape_questions,
-                        "capitals": question_banks.build_capital_questions,
-                    }
-                    builder = builders.get(bank_name)
-                    qs = (builder(room.num_questions, room.difficulty, exclude_hashes)
-                          if builder else [])
-                    room.questions = qs
-                    room.questions_ready = len(qs) >= 1
-                elif topic.startswith("otdb:"):
-                    # Open Trivia DB: fetch async, fall back on failure
-                    qs = await self._fetch_otdb(room, exclude_hashes)
-                    room.questions = qs
-                    room.questions_ready = len(qs) >= 1
-                else:
-                    qs = await question_gen.generate_questions(
-                        topic, room.difficulty, room.num_questions,
-                        room.language, exclude_hashes=exclude_hashes)
-                    room.questions = qs
-                    room.questions_ready = len(qs) >= 1
+                room.questions = await self._quiz_questions(
+                    room, room.num_questions, exclude or room.served_hashes)
+                room.questions_ready = len(room.questions) >= 1
         except Exception as e:
             logger.error(f"generation error: {e}")
             room.questions_ready = False
@@ -479,14 +456,28 @@ class Engine:
             room.generating = False
         await self.broadcast(room)
 
-    async def _fetch_otdb(self, room, exclude_hashes):
+    async def _quiz_questions(self, room, n, exclude_hashes):
+        """Quiz questions from whichever source room.topic names."""
+        builder = {
+            "bank:flags": question_banks.build_flag_questions,
+            "bank:shapes": question_banks.build_shape_questions,
+            "bank:capitals": question_banks.build_capital_questions,
+        }.get(room.topic)
+        if builder:
+            return builder(n, room.difficulty, exclude_hashes)
+        if room.topic.startswith("otdb:"):
+            return await self._fetch_otdb(room, n, exclude_hashes)
+        return await question_gen.generate_questions(
+            room.topic, room.difficulty, n, room.language, exclude_hashes=exclude_hashes)
+
+    async def _fetch_otdb(self, room, n, exclude_hashes):
         """Fetch quiz questions from Open Trivia DB for an 'otdb:<id>' topic.
         On any failure (bad category id, network error, empty result), falls
         back to the same offline bank used when OpenAI generation fails."""
         try:
             category_id = int(room.topic.split(":", 1)[1])
             qs = await question_banks.fetch_otdb_questions(
-                category_id, room.num_questions, room.difficulty)
+                category_id, n, room.difficulty)
             qs = [q for q in qs if q["hash"] not in exclude_hashes]
             if not qs:
                 raise ValueError("OTDB returned no usable questions")
@@ -494,7 +485,7 @@ class Engine:
         except Exception as e:
             logger.warning(f"OTDB fetch failed, falling back: {e}")
             return await question_gen.generate_questions(
-                "General knowledge", room.difficulty, room.num_questions,
+                "General knowledge", room.difficulty, n,
                 room.language, exclude_hashes=exclude_hashes)
 
     def _build_reaction(self, room):
@@ -1136,9 +1127,7 @@ class Engine:
         room.tiebreaker = "sudden_death"
         round_ = None
         if room.game_type == "quiz":
-            extra = await question_gen.generate_questions(
-                room.topic, room.difficulty, 1, room.language,
-                exclude_hashes=room.served_hashes)
+            extra = await self._quiz_questions(room, 1, room.served_hashes)
             round_ = extra[0] if extra else None
         else:
             round_ = {

@@ -16,6 +16,9 @@ _COUNTRIES_PATH = Path(__file__).parent / "data" / "countries.json"
 with open(_COUNTRIES_PATH) as f:
     COUNTRIES = json.load(f)
 
+# mapsicon has no outline for these (404), so they can't be Country Shapes answers
+_NO_OUTLINE = {"FM", "MH", "PS", "TV"}
+
 # Build region → countries lookup for decoy generation
 _BY_REGION = {}
 for c in COUNTRIES:
@@ -67,7 +70,21 @@ def _pick_decoys(target: dict, n: int, difficulty: str) -> list:
         # Medium/mixed: any tier except target
         candidates = [c for c in candidates if c["iso2"] != target["iso2"]]
 
-    return random.sample(candidates, min(n, len(candidates)))
+    picked = random.sample(candidates, min(n, len(candidates)))
+    # Some regions have too few countries in the tier; widen rather than drop the question.
+    for pool in (_BY_REGION[region], COUNTRIES):
+        rest = [c for c in pool if c is not target and c not in picked]
+        picked += random.sample(rest, min(n - len(picked), len(rest)))
+    return picked
+
+
+def _pick_countries(n: int, difficulty: str, exclude_hashes: set, hash_of, skip=()) -> list:
+    """Pick n countries, unseen ones first. Repeats beat an empty set, which
+    would leave the lobby waiting for questions forever."""
+    pool = [c for c in _filter_by_tier(COUNTRIES, difficulty) if c["iso2"].upper() not in skip]
+    random.shuffle(pool)
+    pool.sort(key=lambda c: hash_of(c) in exclude_hashes)
+    return pool[:n]
 
 
 def build_flag_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
@@ -82,21 +99,18 @@ def build_flag_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
         List of question dicts with optional 'image' URL
     """
     questions = []
-    available = _filter_by_tier(COUNTRIES, difficulty)
-    random.shuffle(available)
 
-    for country in available[:n]:
+    def hash_of(c):
+        return _question_hash(f"Flag of {c['name']}", c["iso2"])
+
+    for country in _pick_countries(n, difficulty, exclude_hashes, hash_of):
         decoys = _pick_decoys(country, 3, difficulty)
-        if len(decoys) < 3:
-            continue  # skip if we can't get enough decoys
 
         options = [country] + decoys
         random.shuffle(options)
         correct_index = options.index(country)
 
-        q_hash = _question_hash(f"Flag of {country['name']}", country["iso2"])
-        if q_hash in exclude_hashes:
-            continue
+        q_hash = hash_of(country)
 
         questions.append({
             "question": f"Which country's flag is this?",
@@ -109,7 +123,7 @@ def build_flag_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
             "image": f"https://flagcdn.com/w320/{country['iso2'].lower()}.png",
         })
 
-    return questions[:n]
+    return questions
 
 
 def build_shape_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
@@ -124,21 +138,18 @@ def build_shape_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
         List of question dicts with 'image' URLs (country outlines)
     """
     questions = []
-    available = _filter_by_tier(COUNTRIES, difficulty)
-    random.shuffle(available)
 
-    for country in available[:n]:
+    def hash_of(c):
+        return _question_hash(f"Shape of {c['name']}", c["iso2"])
+
+    for country in _pick_countries(n, difficulty, exclude_hashes, hash_of, _NO_OUTLINE):
         decoys = _pick_decoys(country, 3, difficulty)
-        if len(decoys) < 3:
-            continue
 
         options = [country] + decoys
         random.shuffle(options)
         correct_index = options.index(country)
 
-        q_hash = _question_hash(f"Shape of {country['name']}", country["iso2"])
-        if q_hash in exclude_hashes:
-            continue
+        q_hash = hash_of(country)
 
         questions.append({
             "question": "Which country's outline is this?",
@@ -151,7 +162,7 @@ def build_shape_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
             "image": f"https://cdn.jsdelivr.net/gh/djaiss/mapsicon@master/all/{country['iso2'].lower()}/vector.svg",
         })
 
-    return questions[:n]
+    return questions
 
 
 def build_capital_questions(n: int, difficulty: str, exclude_hashes: set) -> list:
@@ -166,21 +177,18 @@ def build_capital_questions(n: int, difficulty: str, exclude_hashes: set) -> lis
         List of question dicts (no image)
     """
     questions = []
-    available = _filter_by_tier(COUNTRIES, difficulty)
-    random.shuffle(available)
 
-    for country in available[:n]:
+    def hash_of(c):
+        return _question_hash(f"Capital of {c['name']}", c["capital"])
+
+    for country in _pick_countries(n, difficulty, exclude_hashes, hash_of):
         decoys = _pick_decoys(country, 3, difficulty)
-        if len(decoys) < 3:
-            continue
 
         options = [country] + decoys
         random.shuffle(options)
         correct_index = options.index(country)
 
-        q_hash = _question_hash(f"Capital of {country['name']}", country["capital"])
-        if q_hash in exclude_hashes:
-            continue
+        q_hash = hash_of(country)
 
         questions.append({
             "question": f"What is the capital of {country['name']}?",
@@ -192,7 +200,7 @@ def build_capital_questions(n: int, difficulty: str, exclude_hashes: set) -> lis
             "hash": q_hash,
         })
 
-    return questions[:n]
+    return questions
 
 
 async def fetch_otdb_questions(category_id: int, n: int, difficulty: str) -> list:
